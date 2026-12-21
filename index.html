@@ -24,7 +24,7 @@
     <div id="bubble">おかえり。</div>
     <img id="cat" src="art/shiratama-idle.webp" alt="シラタマ">
   </div>
-  <a id="talk" class="cta" href="https://claude.ai/code" rel="noopener">🐾 シラタマと話す</a>
+  <a id="talk" class="cta" href="#chat">🐾 シラタマと話す</a>
   <div id="home-cards"></div>
 </section>
 
@@ -33,15 +33,24 @@
 <section class="page" id="p-news"><div class="chips" id="news-chips"></div><div id="news-list"></div></section>
 <section class="page" id="p-team"><div id="team-list"></div></section>
 
+<section class="page" id="p-chat">
+  <div id="chat-log"></div>
+  <p id="chat-note" class="small center">パソコンのシラタマが起きている時に、少しして返事が来るよ</p>
+  <form id="chat-form">
+    <textarea id="chat-text" rows="2" placeholder="シラタマに話しかける…（キーボードの🎤で声でも）"></textarea>
+    <button class="primary" id="chat-send">送る</button>
+  </form>
+</section>
+
 <section class="page" id="p-settings">
   <div class="card">
-    <h2>読むだけの鍵</h2>
-    <p class="small">スマホ用の要約（非公開の <code>kana-ymgc-phone-feed</code>）を読むための鍵。このスマホの中にだけ置かれます。</p>
+    <h2>鍵</h2>
+    <p class="small">スマホ用の要約（非公開の <code>kana-ymgc-phone-feed</code>）を読んだり、お話を送ったりするための鍵。このスマホの中にだけ置かれます。触れるのはその1つのリポジトリだけ。</p>
     <details><summary class="small">作り方</summary>
       <ol class="small">
         <li>GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
         <li>Expiration：90 days ／ Repository access：<b>Only select repositories → kana-ymgc-phone-feed だけ</b></li>
-        <li>Permissions：Repository permissions → <b>Contents：Read-only</b>（ほかは触らない）</li>
+        <li>Permissions：Repository permissions → <b>Contents：Read and write</b>（お話を送るため。ほかは触らない）</li>
         <li>できた鍵（github_pat_…）を下に貼る</li>
       </ol>
     </details>

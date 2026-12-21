@@ -1,7 +1,8 @@
 // シラタマ（スマホ）：非公開の要約 feed.json を「読むだけの鍵」で取ってきて見せる。外へは何も送らない
 // 画面は5つのタブ（きょう・やること・予定・お知らせ・みんな）＋設定。最初の「きょう」は、今日の並びを一枚だけ
 "use strict";
-const FEED = "https://api.github.com/repos/kana-ymgc/kana-ymgc-phone-feed/contents/feed.json";
+const REPO = "https://api.github.com/repos/kana-ymgc/kana-ymgc-phone-feed/contents/";
+const FEED = REPO + "feed.json";
 const $ = (id) => document.getElementById(id);
 const store = {
   get token() { return localStorage.getItem("token") || ""; },
@@ -16,7 +17,7 @@ async function keepTokenForWorker(v) { // 裏で見る時（通知）のため�
   v ? await c.put("/token", new Response(v)) : await c.delete("/token");
 }
 
-const TITLES = { home: "きょう", tasks: "やること", plans: "予定", news: "お知らせ", team: "みんな", settings: "設定" };
+const TITLES = { chat: "シラタマとお話", home: "きょう", tasks: "やること", plans: "予定", news: "お知らせ", team: "みんな", settings: "設定" };
 const today = () => new Date(new Date().toDateString());
 const days = (d) => Math.round((new Date(d) - today()) / 86400000);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -129,6 +130,68 @@ function renderTeam(feed) {
 
 function renderAll() { const f = store.feed; renderHome(f); renderTasks(f); renderPlans(f); renderNews(f); renderTeam(f); }
 
+// ── お話（スマホ → chat/inbox.json、パソコンのシラタマ → chat/replies.json） ──
+const api = (file, opt = {}) => fetch(REPO + file, { ...opt, cache: "no-store", headers: { Authorization: "Bearer " + store.token, Accept: "application/vnd.github+json", ...(opt.headers || {}) } });
+const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const unb64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+const myMsgs = () => { try { return JSON.parse(localStorage.getItem("chat") || "[]"); } catch { return []; } };
+let replies = {};
+function renderChat() {
+  const log = $("chat-log");
+  log.replaceChildren();
+  const msgs = myMsgs();
+  if (!msgs.length) log.append(el("div", "なあに？ なんでも話してね。", "msg cat"));
+  for (const m of msgs.slice(-40)) {
+    const me = el("div", m.text, "msg me"); log.append(me);
+    const r = replies[m.id];
+    if (r) log.append(el("div", r.text, "msg cat"));
+    else {
+      const late = Date.now() - Date.parse(m.at) > 3 * 60 * 1000;
+      log.append(el("div", m.failed ? "送れなかったみたい…（" + m.failed + "）" : late ? "パソコンのシラタマが寝てるかも。起きたら返事するね" : "考え中…🐾", "msg wait"));
+    }
+  }
+  if (location.hash === "#chat") window.scrollTo(0, document.body.scrollHeight);
+}
+async function loadReplies() {
+  if (!store.token) return;
+  try {
+    const r = await api("chat/replies.json");
+    if (r.ok) { const j = await r.json(); replies = JSON.parse(unb64(j.content)); localStorage.setItem("replies", JSON.stringify(replies)); renderChat(); }
+  } catch {}
+}
+async function sendChat(text) {
+  const msg = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, at: new Date().toISOString() };
+  const all = myMsgs(); all.push(msg); localStorage.setItem("chat", JSON.stringify(all.slice(-100)));
+  renderChat();
+  for (let i = 0; i < 3; i++) {
+    const g = await api("chat/inbox.json");
+    let inbox = [], sha;
+    if (g.ok) { const j = await g.json(); sha = j.sha; inbox = JSON.parse(unb64(j.content)); }
+    else if (g.status !== 404) { return markFailed(msg, g.status === 401 ? "鍵が使えない" : "読めなかった " + g.status); }
+    inbox.push(msg);
+    const p = await api("chat/inbox.json", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "スマホから", content: b64(JSON.stringify(inbox.slice(-50), null, 1) + "\n"), ...(sha ? { sha } : {}) }) });
+    if (p.ok) return;
+    if (p.status === 403) return markFailed(msg, "鍵に書く権限がないよ。Contents を Read and write に");
+    if (p.status !== 409 && p.status !== 422) return markFailed(msg, "送れなかった " + p.status);
+  }
+  markFailed(msg, "混んでた。もう一回送ってね");
+}
+function markFailed(msg, why) {
+  const all = myMsgs(); const m = all.find((x) => x.id === msg.id); if (m) m.failed = why;
+  localStorage.setItem("chat", JSON.stringify(all)); renderChat();
+}
+$("chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = $("chat-text").value.trim();
+  if (!t) return;
+  if (!store.token) { $("status").textContent = "鍵がまだだよ（右上の ⚙️）"; return; }
+  $("chat-text").value = ""; sendChat(t);
+});
+$("chat-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("chat-form").requestSubmit(); } });
+try { replies = JSON.parse(localStorage.getItem("replies") || "{}"); } catch {}
+setInterval(() => { if (location.hash === "#chat" && document.visibilityState === "visible") loadReplies(); }, 8000);
+
 // ── タブ ──
 function route() {
   const name = (location.hash.slice(1) || "home");
@@ -137,6 +200,7 @@ function route() {
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === key));
   $("title").textContent = TITLES[key];
   window.scrollTo(0, 0);
+  if (key === "chat") { renderChat(); loadReplies(); setTimeout(() => $("chat-text").focus(), 100); }
 }
 addEventListener("hashchange", route);
 

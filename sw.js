@@ -1,5 +1,5 @@
 // シラタマ（スマホ）の Service Worker：画面の部品をしまっておく（電波がなくても開く）・ときどき裏で要約を見て知らせる
-const VERSION = "shiratama-v2";
+const VERSION = "shiratama-v3";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "art/shiratama-idle.webp", "art/shiratama.webp", "art/icon-192.png", "art/icon-512.png"];
 const FEED = "https://api.github.com/repos/kana-ymgc/kana-ymgc-phone-feed/contents/feed.json";
 

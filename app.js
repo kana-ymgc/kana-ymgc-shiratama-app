@@ -1,4 +1,5 @@
 // シラタマ（スマホ）：非公開の要約 feed.json を「読むだけの鍵」で取ってきて見せる。外へは何も送らない
+// 画面は5つのタブ（きょう・やること・予定・お知らせ・みんな）＋設定。最初の「きょう」は、今日の並びを一枚だけ
 "use strict";
 const FEED = "https://api.github.com/repos/kana-ymgc/kana-ymgc-phone-feed/contents/feed.json";
 const $ = (id) => document.getElementById(id);
@@ -10,75 +11,134 @@ const store = {
   get seen() { try { return new Set(JSON.parse(localStorage.getItem("seen") || "[]")); } catch { return new Set(); } },
   set seen(v) { localStorage.setItem("seen", JSON.stringify([...v].slice(-500))); },
 };
-// 裏で新しくする時（通知）のために、鍵を Service Worker からも読める所に置く（このスマホの中だけ）
-async function keepTokenForWorker(v) {
+async function keepTokenForWorker(v) { // 裏で見る時（通知）のため。このスマホの中だけ
   const c = await caches.open("shiratama-config");
   v ? await c.put("/token", new Response(v)) : await c.delete("/token");
 }
 
+const TITLES = { home: "きょう", tasks: "やること", plans: "予定", news: "お知らせ", team: "みんな", settings: "設定" };
 const today = () => new Date(new Date().toDateString());
 const days = (d) => Math.round((new Date(d) - today()) / 86400000);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-function tag(text, cls) { return el("span", text, "tag" + (cls ? " " + cls : "")); }
+const tag = (text, cls) => el("span", text, "tag" + (cls ? " " + cls : ""));
+const dueText = (d) => (d < 0 ? "過ぎた" : d === 0 ? "今日" : d === 1 ? "明日" : `あと${d}日`);
 
-function card(title, items, render, emptyText) {
+function card(title, items, render, opt = {}) {
   const c = el("section", null, "card");
-  c.append(el("h2", title));
-  if (!items.length) { c.append(el("p", emptyText || "いまはないよ", "empty")); return c; }
+  const h = el("h2", title);
+  if (opt.more && items.length > (opt.limit || 99)) { const a = el("a", `ぜんぶ見る（${items.length}）›`); a.href = opt.more; h.append(a); }
+  c.append(h);
+  const shown = opt.limit ? items.slice(0, opt.limit) : items;
+  if (!shown.length) { c.append(el("p", opt.empty || "いまはないよ", "empty")); return c; }
   const ul = el("ul");
-  for (const it of items) { const li = el("li"); render(li, it); ul.append(li); }
+  for (const it of shown) { const li = el("li"); render(li, it); ul.append(li); }
   c.append(ul);
   return c;
 }
+function chips(box, names, current, onPick) {
+  box.replaceChildren();
+  for (const n of names) { const b = el("button", n, n === current ? "on" : ""); b.onclick = () => onPick(n); box.append(b); }
+}
 
-function render(feed) {
-  const main = $("cards");
-  main.replaceChildren();
-  if (!feed) {
-    main.append(card("はじめまして", [], null, "下の ⚙️ 設定で「読むだけの鍵」を入れると、タスクや予定が出てくるよ。"));
-    return;
-  }
-  const open = feed.tasks || [];
-  const soon = open.filter((t) => t.due && days(t.due) <= 7).sort((a, b) => a.due.localeCompare(b.due));
-  const rest = open.filter((t) => !soon.includes(t));
-  const future = (feed.schedule || []).filter((s) => days(s.until && s.until.length === 5 ? s.date.slice(0, 5) + s.until : s.date) >= 0);
-  const working = (feed.requests || []).filter((r) => !/^済み/.test(r.state));
-  const courses = [...(feed.courses || [])].sort((a, b) => (b.isNew - a.isNew));
+// ── 並べ方 ──
+function sorted(feed) {
+  const tasks = feed?.tasks || [];
+  const soon = tasks.filter((t) => t.due && days(t.due) <= 7).sort((a, b) => a.due.localeCompare(b.due));
+  const plans = (feed?.schedule || []).filter((s) => days(s.until?.length === 5 ? s.date.slice(0, 5) + s.until : s.date) >= 0).sort((a, b) => a.date.localeCompare(b.date));
+  const working = (feed?.requests || []).filter((r) => !/^済み/.test(r.state));
+  const waitingMe = working.filter((r) => /わたし|見立て待ち|関所待ち/.test(r.state));
+  const twins = (feed?.twins || []).slice().reverse();
+  const courses = (feed?.courses || []).slice().sort((a, b) => b.isNew - a.isNew);
+  return { tasks, soon, plans, working, waitingMe, twins, courses };
+}
+const taskRow = (li, t) => {
+  if (t.due) { const d = days(t.due); li.append(tag(dueText(d), d <= 3 ? "warn" : "")); }
+  if (t.doing) li.append(tag("進行中"));
+  li.append(t.title);
+  const meta = [t.due, t.priority && "優先度 " + t.priority, t.note].filter(Boolean).join("・");
+  if (meta) li.append(el("div", meta, "meta"));
+};
+const planRow = (li, s) => {
+  if (s.recommend) li.append(tag("おすすめ", "new"));
+  li.append(s.text);
+  li.append(el("div", s.date + (s.until ? "〜" + s.until : ""), "meta"));
+};
+const reqRow = (li, r) => { li.append(tag(r.state)); li.append(r.ask); li.append(el("div", `${r.who}${r.due ? "・締め " + r.due : ""}`, "meta")); };
 
-  // 吹き出し：いちばん大事な事を一言
+// ── 1. きょう：今日の並びを一枚だけ ──
+function renderHome(feed) {
+  const s = sorted(feed), box = $("home-cards");
+  box.replaceChildren();
   const b = $("bubble");
-  if (soon.length) { const t = soon[0]; const d = days(t.due); b.textContent = `「${t.title}」${d < 0 ? "の締め切り、過ぎてるよ…！" : d === 0 ? "、今日までだよ！" : `、あと${d}日だよ`}`; }
-  else if ((feed.twins || []).length) b.textContent = "TWINS のお知らせ、見ておいたよ。";
-  else b.textContent = "いまは急ぎの事はないよ。のんびりいこう。";
+  if (!feed) { b.textContent = "はじめまして。右上の ⚙️ で鍵を入れてね"; return; }
+  const top = s.soon[0];
+  b.textContent = top ? `「${top.title}」、${days(top.due) < 0 ? "締め切り過ぎてるよ…！" : dueText(days(top.due)) + (days(top.due) <= 1 ? "までだよ！" : "だよ")}`
+    : s.waitingMe.length ? `あなたの返事を待ってる事が${s.waitingMe.length}つあるよ` : "いまは急ぎの事はないよ。のんびりいこう";
 
-  main.append(card("🔔 締め切りが近い", soon, (li, t) => {
-    const d = days(t.due);
-    li.append(tag(d < 0 ? "過ぎた" : d === 0 ? "今日" : `あと${d}日`, "warn"), t.title);
-    li.append(el("div", `${t.due}${t.priority ? "・優先度 " + t.priority : ""}`, "meta"));
-  }, "1週間以内の締め切りはないよ"));
-  main.append(card("📋 やること", rest, (li, t) => {
-    if (t.doing) li.append(tag("進行中"));
-    li.append(t.title);
-    if (t.note || t.due) li.append(el("div", [t.due, t.note].filter(Boolean).join("・"), "meta"));
-  }));
-  main.append(card("📅 これからの予定", future, (li, s) => {
-    if (s.recommend) li.append(tag("おすすめ", "new"));
-    li.append(s.text);
-    li.append(el("div", s.date + (s.until ? "〜" + s.until : ""), "meta"));
-  }));
-  main.append(card("🎓 TWINS のお知らせ", (feed.twins || []).slice().reverse(), (li, t) => {
-    li.append(t.title); li.append(el("div", t.date, "meta"));
-  }, "まだ見張りができていないよ（カステラが手元で作る予定）"));
-  main.append(card("🐾 みんなのお仕事", working, (li, r) => {
-    li.append(tag(r.state)); li.append(r.ask);
-    li.append(el("div", `${r.who}${r.due ? "・締め " + r.due : ""}`, "meta"));
-  }));
-  main.append(card("✨ 面白そうな授業", courses, (li, c) => {
+  const st = el("div", null, "stats");
+  for (const [n, label, href] of [[s.soon.length, "締め切り近い", "#tasks"], [s.plans.length, "これからの予定", "#plans"], [s.waitingMe.length, "あなた待ち", "#team"]]) {
+    const a = el("a"); a.href = href; a.append(el("div", String(n), "big-num"), el("span", label, "meta")); st.append(a);
+  }
+  box.append(st);
+  box.append(card("🔔 今日まず見る", s.soon, taskRow, { limit: 3, more: "#tasks", empty: "1週間以内の締め切りはないよ" }));
+  box.append(card("📅 次の予定", s.plans, planRow, { limit: 1, more: "#plans", empty: "予定はまだないよ" }));
+  if (s.waitingMe.length) box.append(card("🙋 あなたの返事待ち", s.waitingMe, reqRow, { limit: 2, more: "#team" }));
+}
+
+// ── 2. やること ──
+let taskFilter = "ぜんぶ";
+function renderTasks(feed) {
+  const s = sorted(feed);
+  const groups = { "ぜんぶ": s.tasks, "締め切りあり": s.tasks.filter((t) => t.due), "優先度 高": s.tasks.filter((t) => t.priority === "高") };
+  chips($("task-chips"), Object.keys(groups), taskFilter, (n) => { taskFilter = n; renderTasks(feed); });
+  const list = groups[taskFilter].slice().sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+  $("tasks-list").replaceChildren(card(`📋 ${taskFilter}（${list.length}）`, list, taskRow, { empty: "やることはないよ" }));
+}
+
+// ── 3. 予定 ──
+function renderPlans(feed) {
+  const s = sorted(feed), box = $("plans-list");
+  box.replaceChildren();
+  const byMonth = {};
+  for (const p of s.plans) (byMonth[p.date.slice(0, 7)] ||= []).push(p);
+  if (!s.plans.length) box.append(card("📅 これからの予定", [], planRow, { empty: "予定はまだないよ" }));
+  for (const [m, items] of Object.entries(byMonth)) box.append(card(`📅 ${+m.slice(0, 4)}年${+m.slice(5)}月`, items, planRow));
+}
+
+// ── 4. お知らせ（TWINS と おすすめ授業） ──
+let newsFilter = "TWINS";
+function renderNews(feed) {
+  const s = sorted(feed);
+  const cats = [...new Set(s.courses.map((c) => c.cat))];
+  chips($("news-chips"), ["TWINS", ...cats], newsFilter, (n) => { newsFilter = n; renderNews(feed); });
+  const list = $("news-list");
+  if (newsFilter === "TWINS") list.replaceChildren(card("🎓 TWINS のお知らせ", s.twins, (li, t) => { li.append(t.title); li.append(el("div", t.date, "meta")); }, { empty: "まだ見張りができていないよ（カステラが手元で作る予定）" }));
+  else list.replaceChildren(card(`✨ ${newsFilter} の面白そうな授業`, s.courses.filter((c) => c.cat === newsFilter), (li, c) => {
     if (c.isNew) li.append(tag("new", "new"));
-    li.append(`${c.cat.split(" ")[0]} ${c.name}`);
-    li.append(el("div", `${c.when}・${c.credits}単位`, "meta"));
+    li.append(c.name); li.append(el("div", `${c.when}・${c.credits}単位`, "meta"));
   }));
 }
+
+// ── 5. みんな（頼みの表） ──
+function renderTeam(feed) {
+  const s = sorted(feed), box = $("team-list");
+  box.replaceChildren();
+  box.append(card("🙋 あなたの返事待ち", s.waitingMe, reqRow, { empty: "あなた待ちの事はないよ" }));
+  box.append(card("🐾 動いているお仕事", s.working.filter((r) => !s.waitingMe.includes(r)), reqRow, { empty: "いまは静かだよ" }));
+}
+
+function renderAll() { const f = store.feed; renderHome(f); renderTasks(f); renderPlans(f); renderNews(f); renderTeam(f); }
+
+// ── タブ ──
+function route() {
+  const name = (location.hash.slice(1) || "home");
+  const key = TITLES[name] ? name : "home";
+  document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.id === "p-" + key));
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === key));
+  $("title").textContent = TITLES[key];
+  window.scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
 
 // 新しく出てきた物（締め切り・お知らせ・おすすめ）だけ知らせる
 async function notifyNew(feed) {
@@ -91,53 +151,46 @@ async function notifyNew(feed) {
   const first = seen.size === 0;
   for (const [k, text] of keys) if (!seen.has(k)) { seen.add(k); fresh.push(text); }
   store.seen = seen;
-  if (first || !fresh.length || Notification?.permission !== "granted") return;
+  if (first || !fresh.length || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   const reg = await navigator.serviceWorker?.ready;
-  reg?.showNotification("シラタマ", { body: fresh.slice(0, 4).join("\n") + (fresh.length > 4 ? `\nほか${fresh.length - 4}件` : ""), icon: "art/icon-192.png", badge: "art/icon-192.png", tag: "shiratama" });
+  reg?.showNotification("シラタマ", { body: fresh.slice(0, 4).join("\n") + (fresh.length > 4 ? `\nほか${fresh.length - 4}件` : ""), icon: "art/icon-192.png", tag: "shiratama" });
 }
 
 async function refresh() {
-  if (!store.token) { $("status").textContent = "鍵がまだだよ（⚙️ 設定）"; render(store.feed); return; }
+  if (!store.token) { $("status").textContent = "鍵がまだだよ（右上の ⚙️）"; renderAll(); return; }
   $("status").textContent = "見に行ってるよ…";
   try {
     const r = await fetch(FEED, { headers: { Authorization: "Bearer " + store.token, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
-    if (r.status === 401) throw new Error("鍵が使えないみたい（期限切れ？）。⚙️ 設定で入れ直してね");
+    if (r.status === 401) throw new Error("鍵が使えないみたい（期限切れ？）。⚙️ で入れ直してね");
     if (r.status === 404) throw new Error("要約が見つからないよ（鍵の対象のリポジトリ、合ってる？）");
     if (!r.ok) throw new Error("取ってこられなかった（" + r.status + "）");
     const feed = await r.json();
     store.feed = feed;
-    render(feed);
+    renderAll();
     notifyNew(feed);
     $("status").textContent = `${new Date(feed.updated).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} の様子`;
   } catch (e) {
-    render(store.feed);
+    renderAll();
     $("status").textContent = (e.message || "うまくいかなかった") + (store.feed ? "（前の様子を出してるよ）" : "");
   }
 }
 
-// ふれあい：猫をタップすると、お仕事中の姿に少しだけなる
-$("cat").addEventListener("click", () => {
-  const cat = $("cat");
-  cat.src = "art/shiratama.webp?" + Date.now();
-  setTimeout(() => (cat.src = "art/shiratama-idle.webp"), 3000);
-});
+$("cat").addEventListener("click", () => { const c = $("cat"); c.src = "art/shiratama.webp?" + Date.now(); setTimeout(() => (c.src = "art/shiratama-idle.webp"), 3000); });
 $("refresh").addEventListener("click", refresh);
 $("save").addEventListener("click", () => {
   const v = $("token").value.trim();
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v)) { $("status").textContent = "鍵の形がちがうみたい（github_pat_ で始まるよ）"; return; }
-  store.token = v; $("token").value = ""; $("settings").open = false; refresh();
+  store.token = v; $("token").value = ""; location.hash = "#home"; refresh();
 });
-$("forget").addEventListener("click", () => { store.token = ""; localStorage.removeItem("feed"); render(null); $("status").textContent = "鍵を消したよ"; });
+$("forget").addEventListener("click", () => { store.token = ""; localStorage.removeItem("feed"); renderAll(); $("status").textContent = "鍵を消したよ"; });
 $("notify").addEventListener("click", async () => {
-  if (!("Notification" in window)) { $("status").textContent = "このブラウザは通知ができないみたい"; return; }
+  if (typeof Notification === "undefined") { $("status").textContent = "このブラウザは通知ができないみたい"; return; }
   const p = await Notification.requestPermission();
   $("status").textContent = p === "granted" ? "通知オン。新しい締め切りやお知らせを知らせるね" : "通知はオフのままだよ";
-  if (p === "granted") {
-    const reg = await navigator.serviceWorker?.ready;
-    try { await reg?.periodicSync?.register("shiratama-feed", { minInterval: 6 * 60 * 60 * 1000 }); } catch {}
-  }
+  if (p === "granted") { const reg = await navigator.serviceWorker?.ready; try { await reg?.periodicSync?.register("shiratama-feed", { minInterval: 6 * 3600 * 1000 }); } catch {} }
 });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-render(store.feed);
+route();
+renderAll();
 refresh();

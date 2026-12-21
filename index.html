@@ -11,34 +11,58 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div id="bubble">おかえり。</div>
-  <img id="cat" src="art/shiratama-idle.webp" alt="シラタマ">
-</header>
-
-<nav>
-  <a id="talk" class="big" href="https://claude.ai/code" rel="noopener">🐾 シラタマと話す</a>
-  <button id="refresh">↻ 新しくする</button>
-</nav>
+<div id="top">
+  <h1 id="title">きょう</h1>
+  <button id="refresh" class="icon" aria-label="新しくする">↻</button>
+  <a id="gear" class="icon" href="#settings" aria-label="設定">⚙️</a>
+</div>
 <p id="status"></p>
 
-<main id="cards"></main>
+<!-- 1. きょう：いちばん大事な事だけ -->
+<section class="page" id="p-home">
+  <div class="hero">
+    <div id="bubble">おかえり。</div>
+    <img id="cat" src="art/shiratama-idle.webp" alt="シラタマ">
+  </div>
+  <a id="talk" class="cta" href="https://claude.ai/code" rel="noopener">🐾 シラタマと話す</a>
+  <div id="home-cards"></div>
+</section>
 
-<details id="settings">
-  <summary>⚙️ 設定</summary>
-  <p>スマホ用の要約（非公開の <code>kana-ymgc-phone-feed</code>）を読むための「読むだけの鍵」を入れます。鍵はこのスマホの中にだけ置かれます。</p>
-  <ol class="small">
-    <li>GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
-    <li>Expiration：90 days ／ Repository access：<b>Only select repositories → kana-ymgc-phone-feed だけ</b></li>
-    <li>Permissions：Repository permissions → <b>Contents：Read-only</b>（ほかは触らない）</li>
-    <li>できた鍵（github_pat_…）を下に貼る</li>
-  </ol>
-  <input id="token" type="password" autocomplete="off" placeholder="github_pat_…">
-  <div class="row"><button id="save">鍵を入れる</button><button id="forget" class="ghost">鍵を消す</button></div>
-  <div class="row"><button id="notify" class="ghost">🔔 通知をオンにする</button></div>
-  <p class="small">中身：タスク・予定・頼みの表・おすすめ授業・TWINS のお知らせの題だけ。名刺やメールは入っていません。</p>
-</details>
+<section class="page" id="p-tasks"><div class="chips" id="task-chips"></div><div id="tasks-list"></div></section>
+<section class="page" id="p-plans"><div id="plans-list"></div></section>
+<section class="page" id="p-news"><div class="chips" id="news-chips"></div><div id="news-list"></div></section>
+<section class="page" id="p-team"><div id="team-list"></div></section>
 
+<section class="page" id="p-settings">
+  <div class="card">
+    <h2>読むだけの鍵</h2>
+    <p class="small">スマホ用の要約（非公開の <code>kana-ymgc-phone-feed</code>）を読むための鍵。このスマホの中にだけ置かれます。</p>
+    <details><summary class="small">作り方</summary>
+      <ol class="small">
+        <li>GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
+        <li>Expiration：90 days ／ Repository access：<b>Only select repositories → kana-ymgc-phone-feed だけ</b></li>
+        <li>Permissions：Repository permissions → <b>Contents：Read-only</b>（ほかは触らない）</li>
+        <li>できた鍵（github_pat_…）を下に貼る</li>
+      </ol>
+    </details>
+    <input id="token" type="password" autocomplete="off" placeholder="github_pat_…">
+    <div class="row"><button id="save" class="primary">鍵を入れる</button><button id="forget" class="ghost">鍵を消す</button></div>
+  </div>
+  <div class="card">
+    <h2>通知</h2>
+    <p class="small">新しい締め切り・TWINS のお知らせ・おすすめが来たら知らせます。</p>
+    <button id="notify" class="primary">🔔 通知をオンにする</button>
+  </div>
+  <p class="small center">中身：タスク・予定・頼みの表・おすすめ授業・TWINS のお知らせの題だけ。名刺やメールは入っていません。</p>
+</section>
+
+<nav id="tabs">
+  <a href="#home" data-tab="home"><span>🏠</span>きょう</a>
+  <a href="#tasks" data-tab="tasks"><span>📋</span>やること</a>
+  <a href="#plans" data-tab="plans"><span>📅</span>予定</a>
+  <a href="#news" data-tab="news"><span>🔔</span>お知らせ</a>
+  <a href="#team" data-tab="team"><span>🐾</span>みんな</a>
+</nav>
 <script src="app.js"></script>
 </body>
 </html>

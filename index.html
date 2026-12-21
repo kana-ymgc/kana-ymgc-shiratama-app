@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; manifest-src 'self'; worker-src 'self'">
+<meta name="theme-color" content="#f7efe1">
+<title>シラタマ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="art/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div id="bubble">おかえり。</div>
+  <img id="cat" src="art/shiratama-idle.webp" alt="シラタマ">
+</header>
+
+<nav>
+  <a id="talk" class="big" href="https://claude.ai/code" rel="noopener">🐾 シラタマと話す</a>
+  <button id="refresh">↻ 新しくする</button>
+</nav>
+<p id="status"></p>
+
+<main id="cards"></main>
+
+<details id="settings">
+  <summary>⚙️ 設定</summary>
+  <p>スマホ用の要約（非公開の <code>kana-ymgc-phone-feed</code>）を読むための「読むだけの鍵」を入れます。鍵はこのスマホの中にだけ置かれます。</p>
+  <ol class="small">
+    <li>GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
+    <li>Expiration：90 days ／ Repository access：<b>Only select repositories → kana-ymgc-phone-feed だけ</b></li>
+    <li>Permissions：Repository permissions → <b>Contents：Read-only</b>（ほかは触らない）</li>
+    <li>できた鍵（github_pat_…）を下に貼る</li>
+  </ol>
+  <input id="token" type="password" autocomplete="off" placeholder="github_pat_…">
+  <div class="row"><button id="save">鍵を入れる</button><button id="forget" class="ghost">鍵を消す</button></div>
+  <div class="row"><button id="notify" class="ghost">🔔 通知をオンにする</button></div>
+  <p class="small">中身：タスク・予定・頼みの表・おすすめ授業・TWINS のお知らせの題だけ。名刺やメールは入っていません。</p>
+</details>
+
+<script src="app.js"></script>
+</body>
+</html>
